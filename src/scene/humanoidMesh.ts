@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { VerletRagdoll } from '../physics/verletRagdoll';
-import { HitZone } from '../types';
+import { CS2Team } from '../types';
 
 export interface HumanoidPartMesh {
   mesh: THREE.Object3D;
@@ -14,16 +14,20 @@ export class HumanoidMesh {
   public rootGroup: THREE.Group;
   public ragdoll: VerletRagdoll;
   public hitboxMeshes: THREE.Mesh[] = [];
-  
+  public team: CS2Team;
+
   private partMeshes: HumanoidPartMesh[] = [];
   private materials: {
-    armor: THREE.MeshStandardMaterial;
-    suit: THREE.MeshStandardMaterial;
-    joint: THREE.MeshStandardMaterial;
+    skin: THREE.MeshStandardMaterial;
+    uniform: THREE.MeshStandardMaterial;
+    vest: THREE.MeshStandardMaterial;
+    gearDark: THREE.MeshStandardMaterial;
+    helmet: THREE.MeshStandardMaterial;
     visor: THREE.MeshPhysicalMaterial;
     boots: THREE.MeshStandardMaterial;
+    gloves: THREE.MeshStandardMaterial;
     hitbox: THREE.MeshBasicMaterial;
-    flashMaterial: THREE.MeshBasicMaterial;
+    fractureMaterial: THREE.MeshStandardMaterial;
   };
 
   private flashTimers: Map<THREE.Mesh, number> = new Map();
@@ -33,87 +37,153 @@ export class HumanoidMesh {
   private static _dir = new THREE.Vector3();
   private static _quat = new THREE.Quaternion();
   private static _mid = new THREE.Vector3();
+  private static _xAxis = new THREE.Vector3();
+  private static _yAxis = new THREE.Vector3();
+  private static _zAxis = new THREE.Vector3();
+  private static _mat4 = new THREE.Matrix4();
 
-  constructor(ragdoll: VerletRagdoll) {
+  constructor(ragdoll: VerletRagdoll, team: CS2Team = 'T') {
     this.ragdoll = ragdoll;
+    this.team = team;
     this.rootGroup = new THREE.Group();
-    this.rootGroup.name = `humanoid_${ragdoll.id}`;
+    this.rootGroup.name = `cs2_human_${ragdoll.id}_${team}`;
 
-    this.materials = this.createMaterials();
-    this.buildBody();
+    this.materials = this.createHumanMaterials();
+    this.buildHumanBody();
     this.buildHitboxes();
   }
 
-  private createMaterials() {
-    // High-spec PBR materials with varied roughness/metalness
-    const armor = new THREE.MeshStandardMaterial({
-      color: 0x242b35, // tactical slate gray
-      roughness: 0.35,
-      metalness: 0.65,
+  private createHumanMaterials() {
+    // Authentic human skin tone (warm natural flesh)
+    const skin = new THREE.MeshStandardMaterial({
+      color: 0xd9a07a,
+      roughness: 0.65,
+      metalness: 0.05,
     });
 
-    const suit = new THREE.MeshStandardMaterial({
-      color: 0x181c22, // dark tactical weave
-      roughness: 0.8,
-      metalness: 0.1,
+    // Terrorist Phoenix / CT SAS Uniform fabric
+    const isCT = this.team === 'CT';
+    const uniform = new THREE.MeshStandardMaterial({
+      color: isCT ? 0x222a35 : 0x7a6345, // CT Navy / T Desert Tan
+      roughness: 0.85,
+      metalness: 0.08,
     });
 
-    const joint = new THREE.MeshStandardMaterial({
-      color: 0x111317,
-      roughness: 0.6,
-      metalness: 0.2,
+    // Kevlar Tactical Combat Vest
+    const vest = new THREE.MeshStandardMaterial({
+      color: isCT ? 0x181e26 : 0x3d352a, // Dark Kevlar / Olive Rig
+      roughness: 0.55,
+      metalness: 0.25,
     });
 
+    // Tactical pouches, straps, belts
+    const gearDark = new THREE.MeshStandardMaterial({
+      color: 0x15171a,
+      roughness: 0.7,
+      metalness: 0.15,
+    });
+
+    // Helmet / Balaclava Headgear
+    const helmet = new THREE.MeshStandardMaterial({
+      color: isCT ? 0x2b3442 : 0x28231d, // CT PASGT Helmet / T Balaclava
+      roughness: isCT ? 0.45 : 0.9,
+      metalness: isCT ? 0.35 : 0.05,
+    });
+
+    // Tactical Goggles / Visor
     const visor = new THREE.MeshPhysicalMaterial({
-      color: 0x00f0ff,
-      emissive: 0x004455,
-      emissiveIntensity: 0.5,
+      color: isCT ? 0x111c24 : 0x855014, // CT smoke visor / T amber tactical lenses
       roughness: 0.1,
-      metalness: 0.9,
+      metalness: 0.8,
       clearcoat: 1.0,
       clearcoatRoughness: 0.1,
     });
 
+    // Combat Boots
     const boots = new THREE.MeshStandardMaterial({
-      color: 0x121417,
-      roughness: 0.7,
-      metalness: 0.3,
+      color: 0x141619,
+      roughness: 0.75,
+      metalness: 0.2,
     });
 
+    // Combat Gloves
+    const gloves = new THREE.MeshStandardMaterial({
+      color: 0x23272d,
+      roughness: 0.8,
+      metalness: 0.1,
+    });
+
+    // Hitbox wireframe debug
     const hitbox = new THREE.MeshBasicMaterial({
       color: 0x00ff88,
       wireframe: true,
-      visible: false, // toggleable via debug setting
+      visible: false,
     });
 
-    const flashMaterial = new THREE.MeshBasicMaterial({
-      color: 0xff3333,
+    // Fractured bone / severe bleeding material
+    const fractureMaterial = new THREE.MeshStandardMaterial({
+      color: 0x8b0000, // deep bloody bone red
+      roughness: 0.2,
+      metalness: 0.15,
+      emissive: 0x3d0000,
+      emissiveIntensity: 0.4,
     });
 
-    return { armor, suit, joint, visor, boots, hitbox, flashMaterial };
+    return {
+      skin,
+      uniform,
+      vest,
+      gearDark,
+      helmet,
+      visor,
+      boots,
+      gloves,
+      hitbox,
+      fractureMaterial,
+    };
   }
 
-  private buildBody() {
-    // 1. Head Group (Helmet + Visor + Chin guard)
+  private buildHumanBody() {
+    // 1. Detailed Human Head (Face, Balaclava / Tactical Helmet, Goggles, Ears/Chin)
     const headGroup = new THREE.Group();
-    
-    // Helmet dome
-    const helmetGeo = new THREE.SphereGeometry(0.14, 16, 14);
-    const helmetMesh = new THREE.Mesh(helmetGeo, this.materials.armor);
-    helmetMesh.castShadow = true;
-    headGroup.add(helmetMesh);
 
-    // Visor strip
-    const visorGeo = new THREE.BoxGeometry(0.18, 0.06, 0.12);
-    const visorMesh = new THREE.Mesh(visorGeo, this.materials.visor);
-    visorMesh.position.set(0, 0.01, 0.08);
-    headGroup.add(visorMesh);
+    // Human Head base
+    const headBaseGeo = new THREE.SphereGeometry(0.13, 16, 14);
+    const headMesh = new THREE.Mesh(headBaseGeo, this.materials.helmet);
+    headMesh.castShadow = true;
+    headGroup.add(headMesh);
 
-    // Chin guard
-    const chinGeo = new THREE.BoxGeometry(0.12, 0.07, 0.12);
-    const chinMesh = new THREE.Mesh(chinGeo, this.materials.armor);
-    chinMesh.position.set(0, -0.09, 0.04);
-    headGroup.add(chinMesh);
+    // Human Face cutout (Skin showing around eyes/nose or under balaclava)
+    const faceGeo = new THREE.BoxGeometry(0.11, 0.09, 0.08);
+    const faceMesh = new THREE.Mesh(faceGeo, this.materials.skin);
+    faceMesh.position.set(0, 0.01, 0.07);
+    headGroup.add(faceMesh);
+
+    // Tactical ballistic goggles / eye protection
+    const gogglesGeo = new THREE.BoxGeometry(0.14, 0.045, 0.05);
+    const gogglesMesh = new THREE.Mesh(gogglesGeo, this.materials.visor);
+    gogglesMesh.position.set(0, 0.02, 0.11);
+    headGroup.add(gogglesMesh);
+
+    // Goggles elastic strap
+    const strapGeo = new THREE.CylinderGeometry(0.135, 0.135, 0.03, 16, 1, true);
+    const strapMesh = new THREE.Mesh(strapGeo, this.materials.gearDark);
+    strapMesh.position.set(0, 0.02, 0);
+    headGroup.add(strapMesh);
+
+    if (this.team === 'CT') {
+      // CT Tactical Helmet Rim & NVG mount
+      const rimGeo = new THREE.TorusGeometry(0.135, 0.018, 8, 24);
+      const rimMesh = new THREE.Mesh(rimGeo, this.materials.helmet);
+      rimMesh.rotation.x = Math.PI / 2;
+      rimMesh.position.set(0, 0.03, 0);
+      headGroup.add(rimMesh);
+
+      const nvgGeo = new THREE.BoxGeometry(0.04, 0.05, 0.03);
+      const nvgMesh = new THREE.Mesh(nvgGeo, this.materials.gearDark);
+      nvgMesh.position.set(0, 0.09, 0.12);
+      headGroup.add(nvgMesh);
+    }
 
     this.rootGroup.add(headGroup);
     this.partMeshes.push({
@@ -123,7 +193,7 @@ export class HumanoidMesh {
     });
 
     // 2. Neck
-    const neckMesh = this.createSegmentMesh(0.07, 0.07, this.materials.joint);
+    const neckMesh = this.createSegmentMesh(0.065, 0.065, this.materials.skin);
     this.rootGroup.add(neckMesh);
     this.partMeshes.push({
       mesh: neckMesh,
@@ -132,304 +202,457 @@ export class HumanoidMesh {
       type: 'bone',
     });
 
-    // 3. Chest (Tactical Armored Vest)
+    // 3. Torso (Human Chest with Tactical Body Armor & Pouches) - unit height [0..1] from STOMACH to NECK
     const chestGroup = new THREE.Group();
-    const chestVestGeo = new THREE.BoxGeometry(0.38, 0.26, 0.24);
-    const chestVestMesh = new THREE.Mesh(chestVestGeo, this.materials.armor);
-    chestVestMesh.castShadow = true;
-    chestGroup.add(chestVestMesh);
 
-    // Chest plates / pouches
-    const pouchGeo = new THREE.BoxGeometry(0.11, 0.09, 0.06);
-    for (const offset of [-0.09, 0.09]) {
-      const pouch = new THREE.Mesh(pouchGeo, this.materials.suit);
-      pouch.position.set(offset, -0.04, 0.13);
+    // Human inner shirt/uniform
+    const chestBodyGeo = new THREE.BoxGeometry(0.34, 0.92, 0.22);
+    chestBodyGeo.translate(0, 0.46, 0);
+    const chestBodyMesh = new THREE.Mesh(chestBodyGeo, this.materials.uniform);
+    chestBodyMesh.castShadow = true;
+    chestGroup.add(chestBodyMesh);
+
+    // Kevlar plate carrier vest
+    const vestPlateGeo = new THREE.BoxGeometry(0.36, 0.78, 0.24);
+    vestPlateGeo.translate(0, 0.50, 0);
+    const vestPlateMesh = new THREE.Mesh(vestPlateGeo, this.materials.vest);
+    vestPlateMesh.castShadow = true;
+    chestGroup.add(vestPlateMesh);
+
+    // Tactical magazine pouches (3 rifle mags across chest)
+    const magPouchGeo = new THREE.BoxGeometry(0.07, 0.28, 0.06);
+    for (const offset of [-0.09, 0, 0.09]) {
+      const pouch = new THREE.Mesh(magPouchGeo, this.materials.gearDark);
+      pouch.position.set(offset, 0.36, 0.13);
       chestGroup.add(pouch);
     }
+
+    // Radio / Communication unit on left chest shoulder
+    const radioGeo = new THREE.BoxGeometry(0.05, 0.22, 0.04);
+    const radioMesh = new THREE.Mesh(radioGeo, this.materials.gearDark);
+    radioMesh.position.set(-0.13, 0.72, 0.12);
+    chestGroup.add(radioMesh);
 
     this.rootGroup.add(chestGroup);
     this.partMeshes.push({
       mesh: chestGroup,
-      startNode: VerletRagdoll.CHEST,
+      startNode: VerletRagdoll.STOMACH,
       endNode: VerletRagdoll.NECK,
       type: 'bone',
     });
 
-    // 4. Stomach / Abdomen
-    const stomachMesh = this.createSegmentBox(0.32, 0.22, 0.20, this.materials.suit);
-    this.rootGroup.add(stomachMesh);
+    // 4. Lower Abdomen / Spine
+    const spineMesh = this.createSegmentMesh(0.14, 0.12, this.materials.uniform);
+    this.rootGroup.add(spineMesh);
     this.partMeshes.push({
-      mesh: stomachMesh,
-      startNode: VerletRagdoll.STOMACH,
-      endNode: VerletRagdoll.CHEST,
-      type: 'bone',
-    });
-
-    // 5. Pelvis & Utility Belt
-    const pelvisGroup = new THREE.Group();
-    const pelvisGeo = new THREE.BoxGeometry(0.34, 0.18, 0.22);
-    const pelvisMesh = new THREE.Mesh(pelvisGeo, this.materials.armor);
-    pelvisMesh.castShadow = true;
-    pelvisGroup.add(pelvisMesh);
-
-    // Belt buckle
-    const buckleGeo = new THREE.BoxGeometry(0.08, 0.05, 0.03);
-    const buckleMat = new THREE.MeshStandardMaterial({ color: 0x999999, metalness: 0.8, roughness: 0.2 });
-    const buckleMesh = new THREE.Mesh(buckleGeo, buckleMat);
-    buckleMesh.position.set(0, 0.06, 0.12);
-    pelvisGroup.add(buckleMesh);
-
-    this.rootGroup.add(pelvisGroup);
-    this.partMeshes.push({
-      mesh: pelvisGroup,
+      mesh: spineMesh,
       startNode: VerletRagdoll.PELVIS,
       endNode: VerletRagdoll.STOMACH,
       type: 'bone',
     });
 
-    // 6. Left Arm (Bicep + Forearm + Hand)
-    this.addLimb(
-      VerletRagdoll.L_SHOULDER,
-      VerletRagdoll.L_ELBOW,
-      0.085,
-      0.075,
-      this.materials.suit,
-      this.materials.armor
+    // 5. Pelvis & Tactical Duty Belt with holster
+    const pelvisGroup = new THREE.Group();
+    const pelvisBodyMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.18, 0.22),
+      this.materials.uniform
     );
-    this.addLimb(
-      VerletRagdoll.L_ELBOW,
-      VerletRagdoll.L_HAND,
-      0.075,
-      0.065,
-      this.materials.armor,
-      this.materials.joint
-    );
+    pelvisGroup.add(pelvisBodyMesh);
 
-    // 7. Right Arm (Bicep + Forearm + Hand)
-    this.addLimb(
-      VerletRagdoll.R_SHOULDER,
-      VerletRagdoll.R_ELBOW,
-      0.085,
-      0.075,
-      this.materials.suit,
-      this.materials.armor
+    // Duty belt
+    const beltMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.34, 0.06, 0.24),
+      this.materials.gearDark
     );
-    this.addLimb(
-      VerletRagdoll.R_ELBOW,
-      VerletRagdoll.R_HAND,
-      0.075,
-      0.065,
-      this.materials.armor,
-      this.materials.joint
-    );
+    beltMesh.position.set(0, 0.04, 0);
+    pelvisGroup.add(beltMesh);
 
-    // 8. Left Leg (Thigh + Shin + Boot)
-    this.addLimb(
-      VerletRagdoll.L_HIP,
-      VerletRagdoll.L_KNEE,
-      0.11,
-      0.095,
-      this.materials.suit,
-      this.materials.armor
+    // Side pistol holster on right hip
+    const holsterMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.14, 0.06),
+      this.materials.gearDark
     );
-    this.addLimb(
-      VerletRagdoll.L_KNEE,
-      VerletRagdoll.L_FOOT,
-      0.095,
-      0.08,
-      this.materials.boots,
-      this.materials.boots
-    );
+    holsterMesh.position.set(0.18, -0.02, 0.02);
+    pelvisGroup.add(holsterMesh);
 
-    // 9. Right Leg (Thigh + Shin + Boot)
-    this.addLimb(
-      VerletRagdoll.R_HIP,
-      VerletRagdoll.R_KNEE,
-      0.11,
-      0.095,
-      this.materials.suit,
-      this.materials.armor
-    );
-    this.addLimb(
-      VerletRagdoll.R_KNEE,
-      VerletRagdoll.R_FOOT,
-      0.095,
-      0.08,
-      this.materials.boots,
-      this.materials.boots
-    );
+    this.rootGroup.add(pelvisGroup);
+    this.partMeshes.push({
+      mesh: pelvisGroup,
+      startNode: VerletRagdoll.PELVIS,
+      type: 'joint',
+    });
 
-    // Joint caps (shoulders, knees, elbows)
-    const jointIndices = [
-      VerletRagdoll.L_SHOULDER,
-      VerletRagdoll.R_SHOULDER,
-      VerletRagdoll.L_ELBOW,
-      VerletRagdoll.R_ELBOW,
-      VerletRagdoll.L_KNEE,
-      VerletRagdoll.R_KNEE,
-    ];
+    // 6. Shoulders / Collarbones
+    const leftCollar = this.createSegmentMesh(0.06, 0.06, this.materials.uniform);
+    this.rootGroup.add(leftCollar);
+    this.partMeshes.push({
+      mesh: leftCollar,
+      startNode: VerletRagdoll.CHEST,
+      endNode: VerletRagdoll.L_SHOULDER,
+      type: 'bone',
+    });
 
-    const sphereGeo = new THREE.SphereGeometry(0.08, 12, 10);
-    for (const jIdx of jointIndices) {
-      const jointMesh = new THREE.Mesh(sphereGeo, this.materials.joint);
-      jointMesh.castShadow = true;
-      this.rootGroup.add(jointMesh);
+    const rightCollar = this.createSegmentMesh(0.06, 0.06, this.materials.uniform);
+    this.rootGroup.add(rightCollar);
+    this.partMeshes.push({
+      mesh: rightCollar,
+      startNode: VerletRagdoll.CHEST,
+      endNode: VerletRagdoll.R_SHOULDER,
+      type: 'bone',
+    });
+
+    // 7. Arms: Upper Arms (Sleeves)
+    const leftUpperArm = this.createSegmentMesh(0.065, 0.06, this.materials.uniform);
+    this.rootGroup.add(leftUpperArm);
+    this.partMeshes.push({
+      mesh: leftUpperArm,
+      startNode: VerletRagdoll.L_SHOULDER,
+      endNode: VerletRagdoll.L_ELBOW,
+      type: 'bone',
+    });
+
+    const rightUpperArm = this.createSegmentMesh(0.065, 0.06, this.materials.uniform);
+    this.rootGroup.add(rightUpperArm);
+    this.partMeshes.push({
+      mesh: rightUpperArm,
+      startNode: VerletRagdoll.R_SHOULDER,
+      endNode: VerletRagdoll.R_ELBOW,
+      type: 'bone',
+    });
+
+    // Elbow pads
+    for (const node of [VerletRagdoll.L_ELBOW, VerletRagdoll.R_ELBOW]) {
+      const elbowMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.065, 8, 8),
+        this.materials.gearDark
+      );
+      this.rootGroup.add(elbowMesh);
       this.partMeshes.push({
-        mesh: jointMesh,
-        startNode: jIdx,
+        mesh: elbowMesh,
+        startNode: node,
+        type: 'joint',
+      });
+    }
+
+    // 8. Forearms (Forearm uniform & skin)
+    const leftForearm = this.createSegmentMesh(0.055, 0.05, this.materials.uniform);
+    this.rootGroup.add(leftForearm);
+    this.partMeshes.push({
+      mesh: leftForearm,
+      startNode: VerletRagdoll.L_ELBOW,
+      endNode: VerletRagdoll.L_HAND,
+      type: 'bone',
+    });
+
+    const rightForearm = this.createSegmentMesh(0.055, 0.05, this.materials.uniform);
+    this.rootGroup.add(rightForearm);
+    this.partMeshes.push({
+      mesh: rightForearm,
+      startNode: VerletRagdoll.R_ELBOW,
+      endNode: VerletRagdoll.R_HAND,
+      type: 'bone',
+    });
+
+    // 9. Combat Gloved Hands
+    for (const node of [VerletRagdoll.L_HAND, VerletRagdoll.R_HAND]) {
+      const handMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.1, 0.05),
+        this.materials.gloves
+      );
+      this.rootGroup.add(handMesh);
+      this.partMeshes.push({
+        mesh: handMesh,
+        startNode: node,
+        type: 'joint',
+      });
+    }
+
+    // 10. Legs: Thighs (Cargo Pants)
+    const leftThigh = this.createSegmentMesh(0.095, 0.085, this.materials.uniform);
+    this.rootGroup.add(leftThigh);
+    this.partMeshes.push({
+      mesh: leftThigh,
+      startNode: VerletRagdoll.L_HIP,
+      endNode: VerletRagdoll.L_KNEE,
+      type: 'bone',
+    });
+
+    const rightThigh = this.createSegmentMesh(0.095, 0.085, this.materials.uniform);
+    this.rootGroup.add(rightThigh);
+    this.partMeshes.push({
+      mesh: rightThigh,
+      startNode: VerletRagdoll.R_HIP,
+      endNode: VerletRagdoll.R_KNEE,
+      type: 'bone',
+    });
+
+    // Knee tactical caps (reacts visually if broken)
+    const leftKneeMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 8, 8),
+      this.materials.gearDark
+    );
+    this.rootGroup.add(leftKneeMesh);
+    this.partMeshes.push({
+      mesh: leftKneeMesh,
+      startNode: VerletRagdoll.L_KNEE,
+      type: 'joint',
+    });
+
+    const rightKneeMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.08, 8, 8),
+      this.materials.gearDark
+    );
+    this.rootGroup.add(rightKneeMesh);
+    this.partMeshes.push({
+      mesh: rightKneeMesh,
+      startNode: VerletRagdoll.R_KNEE,
+      type: 'joint',
+    });
+
+    // 11. Shins (Pants tucked into boots)
+    const leftShin = this.createSegmentMesh(0.08, 0.07, this.materials.uniform);
+    this.rootGroup.add(leftShin);
+    this.partMeshes.push({
+      mesh: leftShin,
+      startNode: VerletRagdoll.L_KNEE,
+      endNode: VerletRagdoll.L_FOOT,
+      type: 'bone',
+    });
+
+    const rightShin = this.createSegmentMesh(0.08, 0.07, this.materials.uniform);
+    this.rootGroup.add(rightShin);
+    this.partMeshes.push({
+      mesh: rightShin,
+      startNode: VerletRagdoll.R_KNEE,
+      endNode: VerletRagdoll.R_FOOT,
+      type: 'bone',
+    });
+
+    // 12. Combat Boots (Feet)
+    for (const node of [VerletRagdoll.L_FOOT, VerletRagdoll.R_FOOT]) {
+      const bootGroup = new THREE.Group();
+      const soleMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.08, 0.22),
+        this.materials.boots
+      );
+      soleMesh.position.set(0, -0.02, 0.04);
+      bootGroup.add(soleMesh);
+
+      this.rootGroup.add(bootGroup);
+      this.partMeshes.push({
+        mesh: bootGroup,
+        startNode: node,
         type: 'joint',
       });
     }
   }
 
-  private addLimb(
-    startNode: number,
-    endNode: number,
-    rTop: number,
-    rBottom: number,
-    material: THREE.Material,
-    accentMaterial: THREE.Material
-  ) {
-    const limbGroup = new THREE.Group();
-    // Segment cylinder with length 1, scaled dynamically along Y
-    const cylGeo = new THREE.CylinderGeometry(rBottom, rTop, 1.0, 12);
-    cylGeo.translate(0, 0.5, 0); // pivot at base
-    const cylMesh = new THREE.Mesh(cylGeo, material);
-    cylMesh.castShadow = true;
-    limbGroup.add(cylMesh);
-
-    // Accent ring / pad
-    const padGeo = new THREE.CylinderGeometry(rTop * 1.12, rTop * 1.12, 0.2, 12);
-    padGeo.translate(0, 0.5, 0);
-    const padMesh = new THREE.Mesh(padGeo, accentMaterial);
-    limbGroup.add(padMesh);
-
-    this.rootGroup.add(limbGroup);
-    this.partMeshes.push({
-      mesh: limbGroup,
-      startNode,
-      endNode,
-      type: 'bone',
-    });
-  }
-
-  private createSegmentMesh(r: number, _rBottom: number, material: THREE.Material): THREE.Group {
-    const group = new THREE.Group();
-    const cylGeo = new THREE.CylinderGeometry(r, r, 1.0, 12);
-    cylGeo.translate(0, 0.5, 0);
-    const mesh = new THREE.Mesh(cylGeo, material);
+  private createSegmentMesh(radiusTop: number, radiusBottom: number, mat: THREE.Material) {
+    const geo = new THREE.CylinderGeometry(radiusTop, radiusBottom, 1.0, 10);
+    geo.translate(0, 0.5, 0); // pivot at base
+    const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true;
-    group.add(mesh);
-    return group;
+    mesh.receiveShadow = true;
+    return mesh;
   }
 
-  private createSegmentBox(w: number, hRatio: number, d: number, material: THREE.Material): THREE.Group {
-    const group = new THREE.Group();
-    const boxGeo = new THREE.BoxGeometry(w, 1.0, d);
-    boxGeo.translate(0, 0.5, 0);
-    const mesh = new THREE.Mesh(boxGeo, material);
-    mesh.castShadow = true;
-    group.add(mesh);
-    return group;
-  }
-
-  // Hitbox proxies for accurate bullet raycasting
   private buildHitboxes() {
-    this.hitboxMeshes = [];
-
-    const makeHitbox = (
-      zone: HitZone,
+    // Precise CS2 hitboxes for headshot, chest, pelvis, and limbs
+    const createBox = (
       nodeIndex: number,
-      secNodeIndex: number | undefined,
-      geo: THREE.BufferGeometry,
-      damageMultiplier: number
+      size: THREE.Vector3,
+      zone: string,
+      secNodeIndex?: number
     ) => {
+      const geo = new THREE.BoxGeometry(size.x, size.y, size.z);
       const mesh = new THREE.Mesh(geo, this.materials.hitbox);
       mesh.userData = {
-        isHitbox: true,
-        zone,
+        ragdollId: this.ragdoll.id,
         nodeIndex,
         secNodeIndex,
-        damageMultiplier,
-        ragdollId: this.ragdoll.id,
+        zone,
+        isHeadshot: zone === 'head',
       };
       this.rootGroup.add(mesh);
       this.hitboxMeshes.push(mesh);
-      return mesh;
     };
 
-    // Head hitbox: sphere
-    makeHitbox('head', VerletRagdoll.HEAD, undefined, new THREE.SphereGeometry(0.20, 10, 8), 3.5);
+    // Head hitbox (crucial for 1-tap AK/AWP/Deagle headshots)
+    createBox(VerletRagdoll.HEAD, new THREE.Vector3(0.24, 0.24, 0.24), 'head');
 
-    // Neck hitbox
-    makeHitbox('neck', VerletRagdoll.NECK, VerletRagdoll.HEAD, new THREE.CylinderGeometry(0.12, 0.12, 1.0, 8), 2.0);
+    // Neck
+    createBox(
+      VerletRagdoll.NECK,
+      new THREE.Vector3(0.18, 1, 0.18),
+      'neck',
+      VerletRagdoll.HEAD
+    );
 
-    // Chest hitbox
-    makeHitbox('chest', VerletRagdoll.CHEST, VerletRagdoll.NECK, new THREE.BoxGeometry(0.44, 1.0, 0.32), 1.3);
+    // Chest / Torso
+    createBox(
+      VerletRagdoll.CHEST,
+      new THREE.Vector3(0.42, 1, 0.28),
+      'chest',
+      VerletRagdoll.NECK
+    );
 
-    // Spine/stomach
-    makeHitbox('spine', VerletRagdoll.STOMACH, VerletRagdoll.CHEST, new THREE.BoxGeometry(0.38, 1.0, 0.28), 1.0);
+    // Spine / Abdomen
+    createBox(
+      VerletRagdoll.PELVIS,
+      new THREE.Vector3(0.38, 1, 0.26),
+      'spine',
+      VerletRagdoll.CHEST
+    );
 
     // Pelvis
-    makeHitbox('pelvis', VerletRagdoll.PELVIS, VerletRagdoll.STOMACH, new THREE.BoxGeometry(0.40, 1.0, 0.30), 1.0);
+    createBox(VerletRagdoll.PELVIS, new THREE.Vector3(0.36, 0.22, 0.24), 'pelvis');
 
     // Arms
-    makeHitbox('left_arm', VerletRagdoll.L_SHOULDER, VerletRagdoll.L_ELBOW, new THREE.CylinderGeometry(0.11, 0.11, 1.0, 8), 0.7);
-    makeHitbox('left_arm', VerletRagdoll.L_ELBOW, VerletRagdoll.L_HAND, new THREE.CylinderGeometry(0.10, 0.10, 1.0, 8), 0.6);
-    makeHitbox('right_arm', VerletRagdoll.R_SHOULDER, VerletRagdoll.R_ELBOW, new THREE.CylinderGeometry(0.11, 0.11, 1.0, 8), 0.7);
-    makeHitbox('right_arm', VerletRagdoll.R_ELBOW, VerletRagdoll.R_HAND, new THREE.CylinderGeometry(0.10, 0.10, 1.0, 8), 0.6);
+    createBox(
+      VerletRagdoll.L_SHOULDER,
+      new THREE.Vector3(0.16, 1, 0.16),
+      'left_arm',
+      VerletRagdoll.L_ELBOW
+    );
+    createBox(
+      VerletRagdoll.R_SHOULDER,
+      new THREE.Vector3(0.16, 1, 0.16),
+      'right_arm',
+      VerletRagdoll.R_ELBOW
+    );
+    createBox(
+      VerletRagdoll.L_ELBOW,
+      new THREE.Vector3(0.14, 1, 0.14),
+      'left_arm',
+      VerletRagdoll.L_HAND
+    );
+    createBox(
+      VerletRagdoll.R_ELBOW,
+      new THREE.Vector3(0.14, 1, 0.14),
+      'right_arm',
+      VerletRagdoll.R_HAND
+    );
 
     // Legs
-    makeHitbox('left_leg', VerletRagdoll.L_HIP, VerletRagdoll.L_KNEE, new THREE.CylinderGeometry(0.13, 0.13, 1.0, 8), 0.8);
-    makeHitbox('left_leg', VerletRagdoll.L_KNEE, VerletRagdoll.L_FOOT, new THREE.CylinderGeometry(0.12, 0.12, 1.0, 8), 0.7);
-    makeHitbox('right_leg', VerletRagdoll.R_HIP, VerletRagdoll.R_KNEE, new THREE.CylinderGeometry(0.13, 0.13, 1.0, 8), 0.8);
-    makeHitbox('right_leg', VerletRagdoll.R_KNEE, VerletRagdoll.R_FOOT, new THREE.CylinderGeometry(0.12, 0.12, 1.0, 8), 0.7);
+    createBox(
+      VerletRagdoll.L_HIP,
+      new THREE.Vector3(0.2, 1, 0.2),
+      'left_leg',
+      VerletRagdoll.L_KNEE
+    );
+    createBox(
+      VerletRagdoll.R_HIP,
+      new THREE.Vector3(0.2, 1, 0.2),
+      'right_leg',
+      VerletRagdoll.R_KNEE
+    );
+    createBox(
+      VerletRagdoll.L_KNEE,
+      new THREE.Vector3(0.18, 1, 0.18),
+      'left_leg',
+      VerletRagdoll.L_FOOT
+    );
+    createBox(
+      VerletRagdoll.R_KNEE,
+      new THREE.Vector3(0.18, 1, 0.18),
+      'right_leg',
+      VerletRagdoll.R_FOOT
+    );
   }
 
-  // Update mesh transforms from Verlet nodes every frame
   public update(delta: number) {
     const nodes = this.ragdoll.nodes;
+    const s = this.ragdoll.scale;
 
-    // Update body parts
+    // Compute soldier torso right-vector from shoulders for proper facing orientation
+    const lShoulder = nodes[VerletRagdoll.L_SHOULDER].pos;
+    const rShoulder = nodes[VerletRagdoll.R_SHOULDER].pos;
+    const lHip = nodes[VerletRagdoll.L_HIP].pos;
+    const rHip = nodes[VerletRagdoll.R_HIP].pos;
+
+    const orientWithRightAxis = (
+      mesh: THREE.Object3D,
+      upVec: THREE.Vector3,
+      rightHintVec: THREE.Vector3
+    ) => {
+      HumanoidMesh._yAxis.copy(upVec).normalize();
+      HumanoidMesh._xAxis.copy(rightHintVec).normalize();
+      HumanoidMesh._zAxis.crossVectors(HumanoidMesh._xAxis, HumanoidMesh._yAxis);
+      if (HumanoidMesh._zAxis.lengthSq() > 0.0001) {
+        HumanoidMesh._zAxis.normalize();
+        HumanoidMesh._xAxis.crossVectors(HumanoidMesh._yAxis, HumanoidMesh._zAxis).normalize();
+        HumanoidMesh._mat4.makeBasis(HumanoidMesh._xAxis, HumanoidMesh._yAxis, HumanoidMesh._zAxis);
+        mesh.quaternion.setFromRotationMatrix(HumanoidMesh._mat4);
+      } else {
+        HumanoidMesh._quat.setFromUnitVectors(HumanoidMesh._up, HumanoidMesh._yAxis);
+        mesh.quaternion.copy(HumanoidMesh._quat);
+      }
+    };
+
+    // Update body parts matching Verlet positions
     for (const part of this.partMeshes) {
       if (part.type === 'head') {
         const headNode = nodes[part.startNode];
         const neckNode = nodes[VerletRagdoll.NECK];
         part.mesh.position.copy(headNode.pos);
+        part.mesh.scale.set(s, s, s);
 
-        // Orient head from neck to head with look-at
-        HumanoidMesh._dir.subVectors(headNode.pos, neckNode.pos).normalize();
-        HumanoidMesh._quat.setFromUnitVectors(HumanoidMesh._up, HumanoidMesh._dir);
-        part.mesh.quaternion.copy(HumanoidMesh._quat);
+        HumanoidMesh._dir.subVectors(headNode.pos, neckNode.pos);
+        const rightHint = HumanoidMesh._mid.subVectors(rShoulder, lShoulder);
+        if (HumanoidMesh._dir.lengthSq() > 0.0001) {
+          orientWithRightAxis(part.mesh, HumanoidMesh._dir, rightHint);
+        }
       } else if (part.type === 'joint') {
         part.mesh.position.copy(nodes[part.startNode].pos);
+
+        if (part.startNode === VerletRagdoll.PELVIS) {
+          HumanoidMesh._dir.subVectors(nodes[VerletRagdoll.STOMACH].pos, nodes[VerletRagdoll.PELVIS].pos);
+          const hipRight = HumanoidMesh._mid.subVectors(rHip, lHip);
+          if (HumanoidMesh._dir.lengthSq() > 0.0001) {
+            orientWithRightAxis(part.mesh, HumanoidMesh._dir, hipRight);
+          }
+        }
+
+        // Check if knee is fractured
+        const isBrokenKnee =
+          (part.startNode === VerletRagdoll.L_KNEE && this.ragdoll.leftLegBroken) ||
+          (part.startNode === VerletRagdoll.R_KNEE && this.ragdoll.rightLegBroken);
+
+        if (isBrokenKnee) {
+          (part.mesh as THREE.Mesh).material = this.materials.fractureMaterial;
+          part.mesh.scale.set(1.5 * s, 1.5 * s, 1.5 * s);
+        } else {
+          part.mesh.scale.set(s, s, s);
+        }
       } else if (part.type === 'bone' && part.endNode !== undefined) {
         const start = nodes[part.startNode].pos;
         const end = nodes[part.endNode].pos;
 
-        // Position at start node
         part.mesh.position.copy(start);
 
-        // Direction & distance
         HumanoidMesh._dir.subVectors(end, start);
         const dist = HumanoidMesh._dir.length();
         if (dist > 0.0001) {
-          HumanoidMesh._dir.normalize();
-          HumanoidMesh._quat.setFromUnitVectors(HumanoidMesh._up, HumanoidMesh._dir);
-          part.mesh.quaternion.copy(HumanoidMesh._quat);
-          part.mesh.scale.set(1, dist, 1);
+          if (part.startNode === VerletRagdoll.STOMACH && part.endNode === VerletRagdoll.NECK) {
+            const rightHint = HumanoidMesh._mid.subVectors(rShoulder, lShoulder);
+            orientWithRightAxis(part.mesh, HumanoidMesh._dir, rightHint);
+          } else {
+            HumanoidMesh._dir.normalize();
+            HumanoidMesh._quat.setFromUnitVectors(HumanoidMesh._up, HumanoidMesh._dir);
+            part.mesh.quaternion.copy(HumanoidMesh._quat);
+          }
+          part.mesh.scale.set(s, dist, s);
         }
       }
     }
 
-    // Update hitboxes to match positions and orientations
+    // Update hitboxes
     for (const hMesh of this.hitboxMeshes) {
       const data = hMesh.userData;
       if (data.secNodeIndex !== undefined) {
         const start = nodes[data.nodeIndex].pos;
         const end = nodes[data.secNodeIndex].pos;
 
-        // Midpoint
         HumanoidMesh._mid.addVectors(start, end).multiplyScalar(0.5);
         hMesh.position.copy(HumanoidMesh._mid);
 
@@ -439,20 +662,19 @@ export class HumanoidMesh {
           HumanoidMesh._dir.normalize();
           HumanoidMesh._quat.setFromUnitVectors(HumanoidMesh._up, HumanoidMesh._dir);
           hMesh.quaternion.copy(HumanoidMesh._quat);
-          hMesh.scale.set(1, dist, 1);
+          hMesh.scale.set(s, dist, s);
         }
       } else {
-        // Head / single node
         hMesh.position.copy(nodes[data.nodeIndex].pos);
+        hMesh.scale.set(s, s, s);
       }
     }
 
-    // Update hit flash timers
+    // Flash timers
     for (const [mesh, timeLeft] of this.flashTimers.entries()) {
       const nextTime = timeLeft - delta;
       if (nextTime <= 0) {
         this.flashTimers.delete(mesh);
-        // revert material or visibility
       } else {
         this.flashTimers.set(mesh, nextTime);
       }
@@ -464,12 +686,6 @@ export class HumanoidMesh {
   }
 
   public dispose() {
-    this.materials.armor.dispose();
-    this.materials.suit.dispose();
-    this.materials.joint.dispose();
-    this.materials.visor.dispose();
-    this.materials.boots.dispose();
-    this.materials.hitbox.dispose();
-    this.materials.flashMaterial.dispose();
+    Object.values(this.materials).forEach((m) => m.dispose());
   }
 }

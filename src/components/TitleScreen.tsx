@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Crosshair, Play, Smartphone } from 'lucide-react';
+import { Crosshair, Play, ShoppingBag, Shield, Smartphone, Zap } from 'lucide-react';
 
 interface TitleScreenProps {
   onStartGame: () => void;
@@ -26,25 +26,27 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   }, [onStartGame]);
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-between p-4 sm:p-8 md:p-12 bg-neutral-950/85 backdrop-brightness-50 select-none overflow-y-auto">
+    <div className="absolute inset-0 z-50 flex flex-col justify-between p-4 sm:p-8 md:p-12 bg-neutral-950/90 backdrop-blur-md select-none overflow-y-auto">
       {/* Top Header / Spec Badge */}
       <div className="flex items-center justify-between w-full mb-4">
-        <div className="flex items-center gap-2.5 sm:gap-3">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/40 flex items-center justify-center text-amber-400">
-            <Crosshair className="w-5 h-5" />
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-orange-500/20 border border-orange-500/50 flex items-center justify-center text-orange-400 font-black text-sm tracking-widest shadow-md">
+            CS2
           </div>
           <div>
-            <div className="font-mono text-[11px] sm:text-xs uppercase tracking-widest text-neutral-400">
-              Verlet Ragdoll System v2.0
+            <div className="font-mono text-xs uppercase tracking-wider text-neutral-300 font-bold">
+              Counter-Strike 2: Dust II
             </div>
-            <div className="text-[10px] sm:text-xs text-neutral-500">Three.js 3D Physics Engine</div>
+            <div className="text-[11px] text-neutral-400">
+              Verlet Human Ragdoll & Economy System
+            </div>
           </div>
         </div>
 
         {/* Language switch */}
         <button
           onClick={onToggleLanguage}
-          className="bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 px-3 py-1.5 rounded-lg text-xs font-mono font-bold text-neutral-200 transition-colors cursor-pointer"
+          className="bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 px-3.5 py-1.5 rounded-xl text-xs font-mono font-bold text-neutral-200 transition-colors cursor-pointer"
         >
           {isUz ? "O'zbekcha / EN" : 'English / UZ'}
         </button>
@@ -52,80 +54,66 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Center Hero Lockup */}
       <div className="max-w-2xl my-auto py-4">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-950/60 border border-red-500/30 text-red-400 text-[11px] sm:text-xs font-mono uppercase tracking-wider mb-3">
-          <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
-          {isUz ? 'Zarba va Ragdoll Fizikasi' : 'Ballistic Impact & Ragdoll Physics'}
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-orange-950/70 border border-orange-500/40 text-orange-400 text-xs font-mono uppercase tracking-wider mb-3">
+          <span className="w-2 h-2 rounded-full bg-orange-500" />
+          <span>{isUz ? 'DE_DUST2 KARTASI VA CS2 TIZIMI' : 'DE_DUST2 MAP & CS2 SYSTEM'}</span>
         </div>
 
-        {/* Bespoke inline SVG Title Lockup */}
+        {/* Bespoke CS2 Title */}
         <div className="mb-4">
-          <svg className="w-full max-w-sm sm:max-w-md h-12 sm:h-16" viewBox="0 0 520 64" fill="none">
-            <text
-              x="0"
-              y="48"
-              className="font-black text-4xl md:text-5xl tracking-tight fill-neutral-100 uppercase"
-              style={{ fontFamily: 'system-ui, sans-serif', fontWeight: 900 }}
-            >
-              PISTOL
-            </text>
-            <text
-              x="165"
-              y="48"
-              className="font-black text-4xl md:text-5xl tracking-tight fill-amber-500 uppercase"
-              style={{ fontFamily: 'system-ui, sans-serif', fontWeight: 900 }}
-            >
-              RAGDOLL
-            </text>
-            <rect x="0" y="58" width="520" height="2" fill="url(#grad)" />
-            <defs>
-              <linearGradient id="grad" x1="0" y1="0" x2="520" y2="0" gradientUnits="userSpaceOnUse">
-                <stop stopColor="#f59e0b" />
-                <stop offset="0.5" stopColor="#ef4444" />
-                <stop offset="1" stopColor="transparent" />
-              </linearGradient>
-            </defs>
-          </svg>
+          <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-white uppercase font-sans">
+            COUNTER<span className="text-orange-500">-STRIKE 2</span>
+          </h1>
+          <div className="text-sm sm:text-base font-mono font-bold text-neutral-400 mt-1 uppercase tracking-widest">
+            {isUz ? 'DE_DUST2 JANG MAYDONI & ASL ODAM RAGDOLL FIZIKASI' : 'DE_DUST2 ARENA & REALISTIC HUMAN RAGDOLLS'}
+          </div>
         </div>
 
-        <p className="text-neutral-300 text-xs sm:text-sm md:text-base leading-relaxed mb-6 max-w-lg">
+        <p className="text-neutral-300 text-xs sm:text-sm md:text-base leading-relaxed mb-6 max-w-xl">
           {isUz
-            ? "To'pponcha va avtomat bilan otganda o'q tekkan qismiga (bosh, ko'krak, qo'l, oyoq) qarab dinamik fizikada reaksiyali ragdoll tizimi. Botlar yugurib kelib uradi! Telefon va kompyuter uchun to'liq moslangan."
-            : 'Physics-based shooting simulation where targets react dynamically to exact bullet impact points with full Verlet joint ragdoll collapse. Bots run and punch! Fully mobile and desktop optimized.'}
+            ? "O'yin to'liq CS2 ga aylantirildi: de_dust2 kartasi (A va B plantlar, mid eshiklar, qutilar), odam Terrorist va Kontr-Terrorist modellari, to'liq CS2 iqtisodiyoti (boshlang'ich $800, yutish/yutqazish va kill mukofotlari), [B] Xarid menyusi (AWP, AK-47, M4A1-S, Deagle, Pichoq, Kaska, Zirh, Kit), oyoq sinishi va qon sachrash fizikasi!"
+            : 'The game has been completely transformed into CS2: legendary de_dust2 map (A & B sites, mid doors, catwalk, crates), authentic human T & CT soldier models, CS2 economy ($800 start, kill & round win bonuses), Buy Menu [B] (AWP, AK-47, M4A1-S, Deagle, Knife, Kevlar + Helmet, Kit), bone fractures, and blood splatter physics!'}
         </p>
 
-        {/* Mobile touch badge */}
-        <div className="flex items-center gap-2 mb-6 text-xs text-amber-300 bg-amber-950/40 border border-amber-500/30 px-3 py-2 rounded-xl max-w-md">
-          <Smartphone className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>
-            {isUz
-              ? 'Mobil telefonlar uchun maxsus sensorli boshqaruv: virtual joystick, otish tugmasi va tezkor qurol almashtirish!'
-              : 'Mobile-ready touch controls: virtual movement joystick, touch look, fire buttons and quick weapon bar!'}
-          </span>
+        {/* CS2 Feature Badges */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-6 max-w-xl">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-neutral-900/80 border border-neutral-800 text-xs text-neutral-200">
+            <ShoppingBag className="w-4 h-4 text-orange-400 shrink-0" />
+            <span>{isUz ? '[B] Xarid Menyusi' : '[B] Buy Menu'}</span>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-neutral-900/80 border border-neutral-800 text-xs text-neutral-200">
+            <Crosshair className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span>{isUz ? 'AWP Optik Pritsel' : 'AWP Optic Scope'}</span>
+          </div>
+          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-neutral-900/80 border border-neutral-800 text-xs text-neutral-200">
+            <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{isUz ? 'Zirh & Kaska' : 'Kevlar + Helmet'}</span>
+          </div>
         </div>
 
-        {/* Primary Start CTA Button */}
+        {/* Start Game Button */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4">
           <button
             onClick={onStartGame}
-            className="flex items-center justify-center gap-3 px-8 py-4 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-neutral-950 font-black rounded-xl shadow-lg shadow-amber-500/25 text-base md:text-lg transition-all transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
+            className="flex items-center justify-center gap-3 px-8 py-4 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-neutral-950 font-black rounded-xl shadow-lg shadow-orange-500/25 text-base md:text-lg transition-all transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer"
           >
             <Play className="w-5 h-5 fill-current" />
-            <span>{isUz ? 'O\'yinni Boshlash' : 'Start Simulation'}</span>
-            <kbd className="hidden sm:inline-block ml-2 px-2 py-0.5 text-xs bg-amber-700/40 text-neutral-950 rounded font-mono font-normal">
+            <span>{isUz ? 'JANGNI BOSHLASH' : 'START MATCH'}</span>
+            <kbd className="hidden sm:inline-block ml-2 px-2 py-0.5 text-xs bg-orange-700/40 text-neutral-950 rounded font-mono font-normal">
               Enter / Space
             </kbd>
           </button>
         </div>
       </div>
 
-      {/* Flat Single-Line Control Hint */}
-      <div className="border-t border-neutral-800/80 pt-3 flex flex-wrap items-center justify-between text-[11px] sm:text-xs text-neutral-400 font-mono gap-2 mt-4">
+      {/* Control hints footer */}
+      <div className="border-t border-neutral-800/80 pt-3 flex flex-wrap items-center justify-between text-xs text-neutral-400 font-mono gap-2">
         <div>
           {isUz
-            ? 'Mobil: Joystick & Sensor tugmalar • PC: WASD, Sichqoncha, R, 1-5'
-            : 'Mobile: Joystick & Touch buttons • PC: WASD, Mouse, R, 1-5'}
+            ? 'Boshqaruv: [WASD] Harakat • [B] Xarid • [Sichqoncha O\'ng] Pritsel • [Chap] Otish • [R] O\'qlash • [F] Tekshirish'
+            : 'Controls: [WASD] Move • [B] Buy Menu • [Right Click] Aim/Scope • [Left Click] Shoot • [R] Reload • [F] Inspect'}
         </div>
-        <div className="text-neutral-500">60 FPS Lossless Physics Simulation</div>
+        <div className="text-neutral-500">CS2 Engine v1.0 • 60 FPS Verlet Physics</div>
       </div>
     </div>
   );

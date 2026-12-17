@@ -57,6 +57,17 @@ export class VerletRagdoll {
   public attackTimer: number = 0;
   public lastPunchTime: number = 0;
   public isChasing: boolean = true;
+  public verticalVelocity: number = 0;
+
+  // Broken Leg Fracture Physics
+  public leftLegBroken: boolean = false;
+  public rightLegBroken: boolean = false;
+  public fractureOffsetL: THREE.Vector3 = new THREE.Vector3();
+  public fractureOffsetR: THREE.Vector3 = new THREE.Vector3();
+
+  // Creative Mode customization
+  public scale: number = 1.0;
+  public behavior: 'attack' | 'idle' | 'flee' = 'attack';
 
   // Scratch vectors for zero-GC loop
   private static _v1 = new THREE.Vector3();
@@ -64,10 +75,11 @@ export class VerletRagdoll {
   private static _diff = new THREE.Vector3();
   private static _normal = new THREE.Vector3();
 
-  constructor(id: string, initialPos: THREE.Vector3, orientation: number = 0) {
+  constructor(id: string, initialPos: THREE.Vector3, orientation: number = 0, scale: number = 1.0) {
     this.id = id;
     this.basePosition = initialPos.clone();
     this.orientation = orientation;
+    this.scale = scale;
     this.group = new THREE.Group();
 
     this.initNodes();
@@ -213,13 +225,17 @@ export class VerletRagdoll {
 
     // Torso forward lean when running
     const forwardLean = isRunning ? 0.10 : (isPunching ? 0.06 : 0);
+    const s = this.scale;
 
     // Transform local humanoid coords (X: right, Y: up, Z: forward) to world
     const toWorld = (lx: number, ly: number, lz: number, target: THREE.Vector3) => {
-      const totalZ = lz + forwardLean;
-      const wx = bx + stagX + (lx * cosO - totalZ * sinO) + swayX;
-      const wy = by + ly + breathe;
-      const wz = bz + stagZ + (lx * sinO + totalZ * cosO);
+      const slx = lx * s;
+      const sly = ly * s;
+      const slz = lz * s;
+      const totalZ = slz + forwardLean * s;
+      const wx = bx + stagX + (slx * cosO - totalZ * sinO) + swayX;
+      const wy = by + sly + breathe;
+      const wz = bz + stagZ + (slx * sinO + totalZ * cosO);
       target.set(wx, wy, wz);
     };
 
@@ -267,22 +283,67 @@ export class VerletRagdoll {
     toWorld(-0.16, 0.94, 0, this.nodes[VerletRagdoll.L_HIP].pos);
     toWorld(0.16, 0.94, 0, this.nodes[VerletRagdoll.R_HIP].pos);
 
-    // Legs: Running stride or athletic stance
+    // Legs: Running stride or athletic stance with broken leg handling
     let lLeg = 0;
     let rLeg = 0;
     if (isRunning) {
-      lLeg = Math.sin(time * 8.5) * 0.38;
-      rLeg = -lLeg;
+      if (this.leftLegBroken && this.rightLegBroken) {
+        // Both legs shattered: collapse
+        lLeg = -0.4;
+        rLeg = -0.4;
+      } else if (this.leftLegBroken) {
+        // Left leg broken: drags heavily behind
+        lLeg = -0.38;
+        rLeg = Math.sin(time * 5.0) * 0.22;
+      } else if (this.rightLegBroken) {
+        // Right leg broken: drags heavily behind
+        rLeg = -0.38;
+        lLeg = Math.sin(time * 5.0) * 0.22;
+      } else {
+        lLeg = Math.sin(time * 8.5) * 0.38;
+        rLeg = -lLeg;
+      }
     } else if (isPunching) {
       lLeg = -0.15;
       rLeg = 0.18;
     }
 
-    toWorld(-0.16, 0.50, 0.02 + lLeg * 0.6, this.nodes[VerletRagdoll.L_KNEE].pos);
-    toWorld(-0.16, 0.08, 0.00 + lLeg, this.nodes[VerletRagdoll.L_FOOT].pos);
+    // Positions for knee and foot with broken joint dislocation
+    let lKneeY = 0.50;
+    let lKneeX = -0.16;
+    let lKneeZ = 0.02 + lLeg * 0.6;
+    let lFootY = 0.08;
+    let lFootX = -0.16;
+    let lFootZ = 0.00 + lLeg;
 
-    toWorld(0.16, 0.50, 0.02 + rLeg * 0.6, this.nodes[VerletRagdoll.R_KNEE].pos);
-    toWorld(0.16, 0.08, 0.00 + rLeg, this.nodes[VerletRagdoll.R_FOOT].pos);
+    if (this.leftLegBroken) {
+      lKneeY = 0.26; // dropped to near-ground
+      lKneeX = -0.28; // twisted outward unnaturally
+      lKneeZ -= 0.14;
+      lFootY = 0.06;
+      lFootX = -0.32;
+    }
+
+    let rKneeY = 0.50;
+    let rKneeX = 0.16;
+    let rKneeZ = 0.02 + rLeg * 0.6;
+    let rFootY = 0.08;
+    let rFootX = 0.16;
+    let rFootZ = 0.00 + rLeg;
+
+    if (this.rightLegBroken) {
+      rKneeY = 0.26; // dropped to near-ground
+      rKneeX = 0.28; // twisted outward unnaturally
+      rKneeZ -= 0.14;
+      rFootY = 0.06;
+      rFootX = 0.32;
+    }
+
+    toWorld(lKneeX, lKneeY, lKneeZ, this.nodes[VerletRagdoll.L_KNEE].pos);
+    toWorld(lFootX, lFootY, lFootZ, this.nodes[VerletRagdoll.L_FOOT].pos);
+
+    toWorld(rKneeX, rKneeY, rKneeZ, this.nodes[VerletRagdoll.R_KNEE].pos);
+    toWorld(rFootX, rFootY, rFootZ, this.nodes[VerletRagdoll.R_FOOT].pos);
 
     // In alive mode, previous position tracks position exactly
     for (const node of this.nodes) {
@@ -290,31 +351,140 @@ export class VerletRagdoll {
     }
   }
 
+  // Compute highest supporting surface below or slightly above current foot level
+  public static getSupportHeight(
+    x: number,
+    z: number,
+    footY: number,
+    obstacles: ObstacleBox[],
+    margin: number = 0.3,
+    maxStepUp: number = 0.65
+  ): number {
+    let highest = 0;
+    for (const obs of obstacles) {
+      if (
+        x >= obs.min.x - margin &&
+        x <= obs.max.x + margin &&
+        z >= obs.min.z - margin &&
+        z <= obs.max.z + margin
+      ) {
+        if (obs.max.y <= footY + maxStepUp && obs.max.y > highest) {
+          highest = obs.max.y;
+        }
+      }
+    }
+    return highest;
+  }
+
+  private canMoveHorizontally(
+    x: number,
+    z: number,
+    footY: number,
+    obstacles: ObstacleBox[],
+    radius: number = 0.35
+  ): boolean {
+    for (const obs of obstacles) {
+      if (
+        x >= obs.min.x - radius &&
+        x <= obs.max.x + radius &&
+        z >= obs.min.z - radius &&
+        z <= obs.max.z + radius
+      ) {
+        // Blocked only if obstacle top is above step-up height and bot is below obstacle top
+        if (obs.max.y > footY + 0.65 && footY < obs.max.y - 0.1) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   // Update Bot Combat AI (Run towards player, punch when close)
   public updateBotCombat(
     dt: number,
     playerPos: THREE.Vector3,
+    obstacles: ObstacleBox[] = [],
     onPunchPlayer?: (damage: number) => void
   ) {
     if (this.state !== 'alive') return;
 
+    // If both legs are broken, bot cannot stand: fall into ragdoll immediately!
+    if (this.leftLegBroken && this.rightLegBroken) {
+      this.state = 'ragdoll';
+      return;
+    }
+
     this.aliveTime += dt;
+
+    // Apply gravity & ground clamping so bots never float in the sky
+    const supportY = VerletRagdoll.getSupportHeight(
+      this.basePosition.x,
+      this.basePosition.z,
+      this.basePosition.y,
+      obstacles
+    );
+    if (this.basePosition.y > supportY + 0.02 || this.verticalVelocity > 0) {
+      this.verticalVelocity -= 22.0 * dt;
+      this.basePosition.y += this.verticalVelocity * dt;
+      if (this.basePosition.y <= supportY) {
+        this.basePosition.y = supportY;
+        this.verticalVelocity = 0;
+      }
+    } else {
+      // Smoothly step up stairs/ramps
+      this.basePosition.y = supportY;
+      this.verticalVelocity = 0;
+    }
+
+    if (this.behavior === 'idle') {
+      this.isAttacking = false;
+      this.setPoseFromBase(this.aliveTime, false, false, 0);
+      return;
+    }
 
     // Vector to player in XZ plane
     const dx = playerPos.x - this.basePosition.x;
     const dz = playerPos.z - this.basePosition.z;
     const dist = Math.sqrt(dx * dx + dz * dz);
 
+    const moveWithObstacles = (moveX: number, moveZ: number) => {
+      const nextX = this.basePosition.x + moveX;
+      if (this.canMoveHorizontally(nextX, this.basePosition.z, this.basePosition.y, obstacles)) {
+        this.basePosition.x = nextX;
+      }
+      const nextZ = this.basePosition.z + moveZ;
+      if (this.canMoveHorizontally(this.basePosition.x, nextZ, this.basePosition.y, obstacles)) {
+        this.basePosition.z = nextZ;
+      }
+    };
+
+    if (this.behavior === 'flee') {
+      this.isAttacking = false;
+      // Turn orientation away from player
+      const targetAngle = Math.atan2(-dx, -dz);
+      this.orientation = THREE.MathUtils.damp(this.orientation, targetAngle, 8.5, dt);
+      const runSpeed = 3.8;
+      moveWithObstacles(
+        Math.sin(this.orientation) * runSpeed * dt,
+        Math.cos(this.orientation) * runSpeed * dt
+      );
+      this.setPoseFromBase(this.aliveTime, true, false, 0);
+      return;
+    }
+
     // Turn orientation towards player
     const targetAngle = Math.atan2(dx, dz);
     this.orientation = THREE.MathUtils.damp(this.orientation, targetAngle, 8.5, dt);
 
     if (dist > 1.35) {
-      // Run toward player
+      // Run or hobble toward player (severely crippled if leg broken)
       this.isAttacking = false;
-      const runSpeed = 3.3;
-      this.basePosition.x += Math.sin(this.orientation) * runSpeed * dt;
-      this.basePosition.z += Math.cos(this.orientation) * runSpeed * dt;
+      const isCrippled = this.leftLegBroken || this.rightLegBroken;
+      const runSpeed = isCrippled ? 1.15 : 3.3; // realistic limping crawl
+      moveWithObstacles(
+        Math.sin(this.orientation) * runSpeed * dt,
+        Math.cos(this.orientation) * runSpeed * dt
+      );
 
       this.setPoseFromBase(this.aliveTime, true, false, 0);
     } else {
@@ -338,6 +508,40 @@ export class VerletRagdoll {
     }
   }
 
+  // Break leg bone constraint & dislocate joint
+  public breakLeg(side: 'left' | 'right') {
+    if (side === 'left') {
+      this.leftLegBroken = true;
+      this.fractureOffsetL.set(-0.2, (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.18);
+      for (const c of this.constraints) {
+        if (
+          (c.p1 === VerletRagdoll.L_HIP && c.p2 === VerletRagdoll.L_KNEE) ||
+          (c.p1 === VerletRagdoll.L_KNEE && c.p2 === VerletRagdoll.L_FOOT)
+        ) {
+          c.stiffness = 0.12; // limp / floppy broken bone
+          c.distance *= 1.15; // dislocated joint
+        }
+      }
+    } else {
+      this.rightLegBroken = true;
+      this.fractureOffsetR.set(0.2, (Math.random() - 0.5) * 0.1, (Math.random() - 0.5) * 0.18);
+      for (const c of this.constraints) {
+        if (
+          (c.p1 === VerletRagdoll.R_HIP && c.p2 === VerletRagdoll.R_KNEE) ||
+          (c.p1 === VerletRagdoll.R_KNEE && c.p2 === VerletRagdoll.R_FOOT)
+        ) {
+          c.stiffness = 0.12; // limp / floppy broken bone
+          c.distance *= 1.15; // dislocated joint
+        }
+      }
+    }
+
+    // If both legs are shattered, collapse into ragdoll
+    if (this.leftLegBroken && this.rightLegBroken) {
+      this.state = 'ragdoll';
+    }
+  }
+
   // Trigger hit reaction or lethal ragdoll
   public applyHit(
     zone: HitZone,
@@ -345,9 +549,19 @@ export class VerletRagdoll {
     bulletVector: THREE.Vector3,
     bulletForce: number,
     damage: number
-  ): { isFatal: boolean; zone: HitZone } {
+  ): { isFatal: boolean; zone: HitZone; brokeBone: boolean; wasAlive: boolean } {
+    const wasAlive = this.state === 'alive';
     this.health -= damage;
     const isFatal = this.health <= 0;
+
+    let brokeBone = false;
+    if (zone === 'left_leg') {
+      this.breakLeg('left');
+      brokeBone = true;
+    } else if (zone === 'right_leg') {
+      this.breakLeg('right');
+      brokeBone = true;
+    }
 
     // Determine target primary node for impulse transfer
     let targetNodeIdx = VerletRagdoll.CHEST;
@@ -356,72 +570,72 @@ export class VerletRagdoll {
     switch (zone) {
       case 'head':
         targetNodeIdx = VerletRagdoll.HEAD;
-        forceMultiplier = 2.4;
+        forceMultiplier = 1.35;
         break;
       case 'neck':
         targetNodeIdx = VerletRagdoll.NECK;
-        forceMultiplier = 1.8;
+        forceMultiplier = 1.2;
         break;
       case 'chest':
         targetNodeIdx = VerletRagdoll.CHEST;
-        forceMultiplier = 1.5;
+        forceMultiplier = 1.1;
         break;
       case 'spine':
         targetNodeIdx = VerletRagdoll.STOMACH;
-        forceMultiplier = 1.3;
+        forceMultiplier = 1.0;
         break;
       case 'pelvis':
         targetNodeIdx = VerletRagdoll.PELVIS;
-        forceMultiplier = 1.4;
+        forceMultiplier = 1.1;
         break;
       case 'left_arm':
         targetNodeIdx = VerletRagdoll.L_SHOULDER;
-        forceMultiplier = 1.2;
+        forceMultiplier = 0.9;
         break;
       case 'right_arm':
         targetNodeIdx = VerletRagdoll.R_SHOULDER;
-        forceMultiplier = 1.2;
+        forceMultiplier = 0.9;
         break;
       case 'left_leg':
         targetNodeIdx = VerletRagdoll.L_KNEE;
-        forceMultiplier = 1.3;
+        forceMultiplier = 1.0;
         break;
       case 'right_leg':
         targetNodeIdx = VerletRagdoll.R_KNEE;
-        forceMultiplier = 1.3;
+        forceMultiplier = 1.0;
         break;
     }
 
-    const impulse = bulletVector.clone().normalize().multiplyScalar(bulletForce * forceMultiplier);
+    // Realistic impulse force: capped to realistic human momentum (drop naturally, no launch!)
+    const clampedForce = Math.min(14.0, bulletForce * forceMultiplier);
+    const impulse = bulletVector.clone().normalize().multiplyScalar(clampedForce);
 
-    if (isFatal || zone === 'head') {
+    if (isFatal || zone === 'head' || (this.leftLegBroken && this.rightLegBroken)) {
       // Transition to full ragdoll
       this.state = 'ragdoll';
       this.health = 0;
 
-      // Transfer impulse to hit node
+      // Realistic subtle momentum transfer (0.007 factor instead of 0.04)
+      const primaryFactor = 0.007;
       const node = this.nodes[targetNodeIdx];
-      node.prevPos.copy(node.pos).sub(impulse.clone().multiplyScalar(0.04));
+      node.prevPos.copy(node.pos).sub(impulse.clone().multiplyScalar(primaryFactor));
 
-      // Disperse partial momentum to connected nodes for realistic whole-body whip/jolt
+      // Disperse subtle momentum to connected neighbor nodes for natural collapse
       const neighbors = this.getNeighborNodeIndices(targetNodeIdx);
       for (const nIdx of neighbors) {
         const nNode = this.nodes[nIdx];
-        nNode.prevPos.copy(nNode.pos).sub(impulse.clone().multiplyScalar(0.02));
+        nNode.prevPos.copy(nNode.pos).sub(impulse.clone().multiplyScalar(primaryFactor * 0.4));
       }
-
-      // Add a slight upward twist so body doesn't just sink like lead
-      impulse.y += bulletForce * 0.15;
+      // Note: Zero upward catapulting — bodies crumple realistically downwards!
     } else {
-      // Non-fatal stagger: recoil along bullet vector
+      // Non-fatal stagger: recoil along bullet vector slightly
       this.state = 'stagger';
-      this.staggerTime = 0.5;
-      this.staggerVector.copy(impulse).multiplyScalar(0.015);
-      // Small velocity perturbation
-      this.nodes[targetNodeIdx].prevPos.copy(this.nodes[targetNodeIdx].pos).sub(impulse.clone().multiplyScalar(0.01));
+      this.staggerTime = 0.35;
+      this.staggerVector.copy(impulse).multiplyScalar(0.006);
+      this.nodes[targetNodeIdx].prevPos.copy(this.nodes[targetNodeIdx].pos).sub(impulse.clone().multiplyScalar(0.004));
     }
 
-    return { isFatal: this.state === 'ragdoll', zone };
+    return { isFatal: this.state === 'ragdoll', zone, brokeBone, wasAlive };
   }
 
   private getNeighborNodeIndices(nodeIdx: number): number[] {
@@ -576,9 +790,13 @@ export class VerletRagdoll {
   }
 
   private enforceJointLimits() {
-    // Prevent knee reverse hyperextension
-    this.enforceKneeLimit(VerletRagdoll.L_HIP, VerletRagdoll.L_KNEE, VerletRagdoll.L_FOOT);
-    this.enforceKneeLimit(VerletRagdoll.R_HIP, VerletRagdoll.R_KNEE, VerletRagdoll.R_FOOT);
+    // Prevent knee reverse hyperextension, unless that leg is broken!
+    if (!this.leftLegBroken) {
+      this.enforceKneeLimit(VerletRagdoll.L_HIP, VerletRagdoll.L_KNEE, VerletRagdoll.L_FOOT);
+    }
+    if (!this.rightLegBroken) {
+      this.enforceKneeLimit(VerletRagdoll.R_HIP, VerletRagdoll.R_KNEE, VerletRagdoll.R_FOOT);
+    }
   }
 
   private enforceKneeLimit(hipIdx: number, kneeIdx: number, footIdx: number) {
@@ -616,6 +834,10 @@ export class VerletRagdoll {
     this.staggerTime = 0;
     this.isDragged = false;
     this.draggedNodeIndex = -1;
+    this.leftLegBroken = false;
+    this.rightLegBroken = false;
+    this.verticalVelocity = 0;
+    this.initConstraints();
     this.setPoseFromBase(0);
   }
 

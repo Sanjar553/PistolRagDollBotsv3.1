@@ -15,6 +15,11 @@ import {
   Skull,
   Zap,
   Smartphone,
+  Sparkles,
+  Plane,
+  Shield,
+  Infinity as InfinityIcon,
+  Box,
 } from 'lucide-react';
 
 interface GameHUDProps {
@@ -41,6 +46,9 @@ interface GameHUDProps {
   kills: number;
   hurtFlash: boolean;
   onRespawn: () => void;
+  isCreativeOpen?: boolean;
+  onToggleCreativeOpen?: () => void;
+  playerElevation?: number;
 }
 
 export const GameHUD: React.FC<GameHUDProps> = ({
@@ -67,6 +75,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   kills,
   hurtFlash,
   onRespawn,
+  isCreativeOpen = false,
+  onToggleCreativeOpen,
+  playerElevation = 0,
 }) => {
   const [isDockCollapsed, setIsDockCollapsed] = useState(true);
   const [activeTab, setActiveTab] = useState<'weapons' | 'simulation' | 'scenarios'>('weapons');
@@ -113,49 +124,100 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         onMouseDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
       >
-        {/* Left Side: Status & Counts */}
-        <div className="flex items-center gap-1.5 sm:gap-2.5">
-          <div className="bg-neutral-900/95 border border-neutral-700/80 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-lg flex items-center gap-1.5 sm:gap-2 shadow-lg backdrop-blur-sm">
+        {/* Left Side: Status & Counts & Mode */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Game Mode Switcher: STANDART vs KREATIV */}
+          <button
+            onClick={() =>
+              onUpdateSettings({
+                gameMode: settings.gameMode === 'creative' ? 'standard' : 'creative',
+              })
+            }
+            className={`pointer-events-auto flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-lg border text-[10px] sm:text-xs font-bold transition-all shadow-lg cursor-pointer ${
+              settings.gameMode === 'creative'
+                ? 'bg-amber-500/30 border-amber-400 text-amber-200 shadow-amber-500/20'
+                : 'bg-neutral-900/95 hover:bg-neutral-800 border-neutral-700/80 text-neutral-300'
+            }`}
+            title={isUz ? "O'yin rejimi (Standart / Kreativ)" : 'Switch game mode'}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>{settings.gameMode === 'creative' ? (isUz ? '✨ KREATIV' : '✨ CREATIVE') : (isUz ? '⚔️ JANG' : '⚔️ COMBAT')}</span>
+          </button>
+
+          {/* Creative Panel Button */}
+          {settings.gameMode === 'creative' && (
+            <button
+              onClick={onToggleCreativeOpen}
+              className={`pointer-events-auto flex items-center gap-1 px-2.5 py-1 sm:py-1.5 rounded-lg border text-[10px] sm:text-xs font-bold transition-all shadow-lg cursor-pointer ${
+                isCreativeOpen
+                  ? 'bg-amber-500 border-amber-400 text-black font-extrabold'
+                  : 'bg-amber-950/70 hover:bg-amber-900 border-amber-500/70 text-amber-300'
+              }`}
+              title={isUz ? "Kreativ buyumlar paneli (C)" : "Creative Toolbar (C)"}
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span>{isUz ? 'PANEL [C]' : 'TOOLS [C]'}</span>
+            </button>
+          )}
+
+          {/* Flying Elevation Badge */}
+          {settings.isFlying && (
+            <div className="bg-cyan-950/90 border border-cyan-500/60 px-2 sm:px-2.5 py-1 rounded-lg flex items-center gap-1 text-[10px] sm:text-xs font-bold text-cyan-200">
+              <Plane className="w-3 h-3 text-cyan-400" />
+              <span>{Math.max(0, playerElevation || 0).toFixed(1)}m</span>
+            </div>
+          )}
+
+          {/* Arena Counts */}
+          <div className="bg-neutral-900/95 border border-neutral-700/80 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1.5 shadow-lg backdrop-blur-sm">
             <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="font-semibold text-[11px] sm:text-xs tracking-wider uppercase text-neutral-300 hidden md:inline">
-              {isUz ? 'Ragdoll Arenasi' : 'Combat Arena'}
-            </span>
-            <span className="text-neutral-500 hidden md:inline">|</span>
             <span className="text-[10px] sm:text-xs text-neutral-300 font-mono tabular-nums">
               {aliveCount} {isUz ? 'Bot' : 'Bots'} &bull; {ragdollCount} {isUz ? 'Qulagan' : 'Down'}
             </span>
           </div>
 
-          {/* Kills Counter */}
-          <div className="bg-neutral-900/95 border border-neutral-700/80 px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg flex items-center gap-1.5 shadow-lg backdrop-blur-sm">
-            <Skull className="w-3.5 h-3.5 text-red-400" />
-            <span className="text-[10px] sm:text-xs font-mono font-bold text-neutral-200 tabular-nums">
-              {kills} <span className="hidden sm:inline">{isUz ? "O'ldirildi" : 'Kills'}</span>
-            </span>
-          </div>
+          {/* Kills Counter (in Standard mode) */}
+          {settings.gameMode === 'standard' && (
+            <div className="bg-neutral-900/95 border border-neutral-700/80 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg flex items-center gap-1 shadow-lg backdrop-blur-sm">
+              <Skull className="w-3.5 h-3.5 text-red-400" />
+              <span className="text-[10px] sm:text-xs font-mono font-bold text-neutral-200 tabular-nums">
+                {kills}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Center: Health Bar */}
         <div className="bg-neutral-900/95 border border-neutral-700/90 px-3 sm:px-4 py-1 sm:py-1.5 rounded-xl flex items-center gap-2 sm:gap-3 shadow-xl backdrop-blur-sm order-last sm:order-none mx-auto sm:mx-0">
-          <div className="flex items-center gap-1.5">
-            <Heart className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${playerHealth <= 30 ? 'text-red-500 animate-ping' : 'text-red-400'}`} />
-            <span className="text-[11px] sm:text-xs font-mono font-bold tabular-nums">
-              {Math.max(0, playerHealth)} <span className="text-neutral-500 text-[9px] sm:text-[10px]">HP</span>
-            </span>
-          </div>
+          {settings.godMode ? (
+            <div className="flex items-center gap-1.5 text-amber-300 font-bold text-xs">
+              <Shield className="w-4 h-4 text-amber-400" />
+              <span>{isUz ? "O'LMAS (GOD MODE)" : 'IMMORTAL'}</span>
+              <span className="text-[10px] text-amber-400/80 font-mono">100%</span>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5">
+                <Heart className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${playerHealth <= 30 ? 'text-red-500 animate-ping' : 'text-red-400'}`} />
+                <span className="text-[11px] sm:text-xs font-mono font-bold tabular-nums">
+                  {Math.max(0, playerHealth)} <span className="text-neutral-500 text-[9px] sm:text-[10px]">HP</span>
+                </span>
+              </div>
 
-          <div className="w-20 sm:w-28 h-2 sm:h-2.5 bg-neutral-950 rounded-full overflow-hidden border border-neutral-800">
-            <div
-              className={`h-full transition-all duration-200 ${
-                healthPercent > 50
-                  ? 'bg-emerald-500'
-                  : healthPercent > 25
-                  ? 'bg-amber-500'
-                  : 'bg-red-500'
-              }`}
-              style={{ width: `${healthPercent}%` }}
-            />
-          </div>
+              <div className="w-20 sm:w-28 h-2 sm:h-2.5 bg-neutral-950 rounded-full overflow-hidden border border-neutral-800">
+                <div
+                  className={`h-full transition-all duration-200 ${
+                    healthPercent > 50
+                      ? 'bg-emerald-500'
+                      : healthPercent > 25
+                      ? 'bg-amber-500'
+                      : 'bg-red-500'
+                  }`}
+                  style={{ width: `${healthPercent}%` }}
+                />
+              </div>
+            </>
+          )}
         </div>
 
         {/* Right Side: Quick Action Buttons (Touch Toggle, Sound, Language, Autospawn) */}
@@ -213,16 +275,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({
         <div
           key={hitRecord.timestamp}
           className={`absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg border font-mono tracking-wide text-[11px] sm:text-xs font-bold uppercase animate-fade-in shadow-xl z-20 ${
-            hitRecord.zone === 'head'
+            hitRecord.brokeBone
+              ? 'bg-red-950/95 border-red-500 text-red-200 shadow-red-500/40'
+              : hitRecord.zone === 'head'
               ? 'bg-red-950/90 border-red-500/80 text-red-200'
               : 'bg-neutral-900/90 border-amber-500/80 text-amber-200'
           }`}
         >
-          <Crosshair className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${hitRecord.zone === 'head' ? 'text-red-400' : 'text-amber-400'}`} />
+          <Crosshair className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${hitRecord.brokeBone || hitRecord.zone === 'head' ? 'text-red-400' : 'text-amber-400'}`} />
           <span>{isUz ? zoneNamesUz[hitRecord.zone] || hitRecord.zone : zoneNamesEn[hitRecord.zone] || hitRecord.zone}</span>
-          <span className="text-neutral-400 text-[9px] sm:text-[10px]">
-            {hitRecord.isFatal ? (isUz ? "[O'LIMLI RAGDOLL]" : '[FATAL RAGDOLL]') : (isUz ? '[ZARBA]' : '[STAGGER]')}
-          </span>
+          {hitRecord.brokeBone ? (
+            <span className="text-red-400 font-extrabold text-[10px] sm:text-xs tracking-wider">
+              {isUz ? "🦴 [OYOQ SINDI - QON]" : "🦴 [BONE FRACTURE]"}
+            </span>
+          ) : (
+            <span className="text-neutral-400 text-[9px] sm:text-[10px]">
+              {hitRecord.isFatal ? (isUz ? "[O'LIMLI RAGDOLL]" : '[FATAL RAGDOLL]') : (isUz ? '[ZARBA]' : '[STAGGER]')}
+            </span>
+          )}
         </div>
       )}
 
@@ -308,23 +378,40 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 {WEAPON_CONFIGS[currentWeapon]?.[isUz ? 'nameUz' : 'name']}
               </span>
               <div className="flex items-baseline gap-1">
-                <span className={`text-2xl font-mono font-bold tabular-nums ${currentAmmo <= 5 ? 'text-red-400' : 'text-neutral-100'}`}>
-                  {isReloading ? '--' : currentAmmo}
-                </span>
-                <span className="text-xs font-mono text-neutral-500 tabular-nums">/ {maxAmmo}</span>
+                {settings.infiniteAmmo ? (
+                  <span className="text-2xl font-mono font-bold text-cyan-300 flex items-center gap-1">
+                    <InfinityIcon className="w-5 h-5 text-cyan-400" />
+                    <span className="text-xs font-mono text-cyan-400/80">/ ♾️</span>
+                  </span>
+                ) : (
+                  <>
+                    <span className={`text-2xl font-mono font-bold tabular-nums ${currentAmmo <= 5 ? 'text-red-400' : 'text-neutral-100'}`}>
+                      {isReloading ? '--' : currentAmmo}
+                    </span>
+                    <span className="text-xs font-mono text-neutral-500 tabular-nums">/ {maxAmmo}</span>
+                  </>
+                )}
               </div>
             </div>
 
             <button
               onClick={onReload}
-              disabled={isReloading || currentAmmo === maxAmmo}
+              disabled={settings.infiniteAmmo || isReloading || currentAmmo === maxAmmo}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                isReloading
+                settings.infiniteAmmo
+                  ? 'bg-cyan-950/40 border-cyan-700/60 text-cyan-300 cursor-default'
+                  : isReloading
                   ? 'bg-amber-900/40 border-amber-700 text-amber-300 animate-pulse'
                   : 'bg-neutral-800 hover:bg-neutral-700 border-neutral-600 text-neutral-200'
               }`}
             >
-              {isReloading ? (isUz ? "O'qlanmoqda..." : 'Reloading...') : isUz ? "O'qlash (R)" : 'Reload (R)'}
+              {settings.infiniteAmmo
+                ? (isUz ? 'CHEKSIZ O\'Q' : 'INFINITE')
+                : isReloading
+                ? (isUz ? "O'qlanmoqda..." : 'Reloading...')
+                : isUz
+                ? "O'qlash (R)"
+                : 'Reload (R)'}
             </button>
           </div>
         </div>

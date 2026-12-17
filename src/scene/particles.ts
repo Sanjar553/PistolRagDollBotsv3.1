@@ -7,6 +7,7 @@ interface Particle {
   size: number;
   life: number;
   maxLife: number;
+  isBlood?: boolean;
 }
 
 interface Casing {
@@ -21,9 +22,18 @@ interface Tracer {
   life: number;
 }
 
+interface BloodPool {
+  mesh: THREE.Mesh;
+  currentScale: number;
+  targetScale: number;
+  growSpeed: number;
+  life: number;
+  maxLife: number;
+}
+
 export class ParticleSystem {
   public group: THREE.Group;
-  
+
   private particles: Particle[] = [];
   private pointCloud: THREE.Points;
   private geo: THREE.BufferGeometry;
@@ -37,12 +47,18 @@ export class ParticleSystem {
 
   private tracers: Tracer[] = [];
 
-  private readonly maxParticles = 600;
+  // Blood Pool Meshes on Floor
+  private bloodPools: BloodPool[] = [];
+  private bloodPoolMat: THREE.MeshStandardMaterial;
+  private bloodPoolGeo: THREE.CircleGeometry;
+
+  private readonly maxParticles = 900;
+  private readonly maxBloodPools = 50;
 
   constructor() {
     this.group = new THREE.Group();
 
-    // 1. Instanced Points for sparks and impact blood/debris
+    // 1. Instanced Points for blood droplets, bone shards, and sparks
     this.geo = new THREE.BufferGeometry();
     const positions = new Float32Array(this.maxParticles * 3);
     const colors = new Float32Array(this.maxParticles * 3);
@@ -56,14 +72,15 @@ export class ParticleSystem {
     this.geo.setAttribute('color', this.colAttr);
     this.geo.setAttribute('size', this.sizeAttr);
 
-    // Procedural particle sprite texture
+    // Procedural smooth particle sprite texture
     const canvas = document.createElement('canvas');
     canvas.width = 32;
     canvas.height = 32;
     const ctx = canvas.getContext('2d')!;
     const grad = ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
     grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.3, 'rgba(255,255,255,0.8)');
+    grad.addColorStop(0.35, 'rgba(255,255,255,0.9)');
+    grad.addColorStop(0.7, 'rgba(255,255,255,0.4)');
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 32, 32);
@@ -71,7 +88,7 @@ export class ParticleSystem {
     const pTex = new THREE.CanvasTexture(canvas);
 
     const pMat = new THREE.PointsMaterial({
-      size: 0.12,
+      size: 0.14,
       map: pTex,
       transparent: true,
       vertexColors: true,
@@ -84,40 +101,147 @@ export class ParticleSystem {
 
     // 2. Brass Bullet Casings
     this.casingMat = new THREE.MeshStandardMaterial({
-      color: 0xdfb15b, // polished brass
+      color: 0xdfb15b,
       metalness: 0.9,
       roughness: 0.2,
     });
     this.casingGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.024, 8);
+
+    // 3. Wet Arterial Blood Pools on the Ground
+    this.bloodPoolMat = new THREE.MeshStandardMaterial({
+      color: 0x5a040d, // deep dark arterial crimson
+      roughness: 0.18, // wet reflective sheen
+      metalness: 0.12,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+
+    // Organic circular shape
+    this.bloodPoolGeo = new THREE.CircleGeometry(0.5, 20);
+    this.bloodPoolGeo.rotateX(-Math.PI / 2); // flat on ground XZ plane
   }
 
-  // Spawn impact burst at hit point
-  public emitHit(point: THREE.Vector3, normal: THREE.Vector3, isHeadshot: boolean) {
-    const count = isHeadshot ? 45 : 25;
-    const baseColor = isHeadshot ? new THREE.Color(0xcc1122) : new THREE.Color(0xaa2233);
-    const sparkColor = new THREE.Color(0xffcc44);
+  // Spawn visceral blood splatter and impact particles at hit point
+  public emitHit(
+    point: THREE.Vector3,
+    normal: THREE.Vector3,
+    isHeadshot: boolean,
+    isLegBreak: boolean = false
+  ) {
+    const count = isLegBreak ? 75 : isHeadshot ? 65 : 35;
+    const bloodCrimson = new THREE.Color(0x82030f);
+    const bloodDeep = new THREE.Color(0x4a0208);
+    const bloodBright = new THREE.Color(0xb5121b);
+    const boneColor = new THREE.Color(0xede8d0);
+    const sparkColor = new THREE.Color(0xffbf33);
 
     for (let i = 0; i < count; i++) {
       if (this.particles.length >= this.maxParticles) break;
 
-      const isSpark = Math.random() < 0.35;
-      const col = isSpark ? sparkColor : baseColor;
+      const isBoneShard = isLegBreak && Math.random() < 0.25;
+      const isSpark = Math.random() < 0.12;
 
-      // Cone around reflection normal
-      const spread = 0.8;
-      const vx = (normal.x + (Math.random() - 0.5) * spread) * (1.5 + Math.random() * 4.0);
-      const vy = (normal.y + (Math.random() - 0.5) * spread) * (1.5 + Math.random() * 4.0);
-      const vz = (normal.z + (Math.random() - 0.5) * spread) * (1.5 + Math.random() * 4.0);
+      let col: THREE.Color;
+      if (isBoneShard) {
+        col = boneColor;
+      } else if (isSpark) {
+        col = sparkColor;
+      } else {
+        const r = Math.random();
+        col = r < 0.4 ? bloodCrimson : r < 0.8 ? bloodDeep : bloodBright;
+      }
+
+      // Arterial blood burstcone around normal + random splatter
+      const spread = isLegBreak ? 1.4 : 0.9;
+      const speed = (isHeadshot ? 2.8 : 2.0) + Math.random() * (isLegBreak ? 5.0 : 3.5);
+      const vx = (normal.x + (Math.random() - 0.5) * spread) * speed;
+      const vy = (normal.y + (Math.random() - 0.2) * spread) * speed * 0.8 + 0.4;
+      const vz = (normal.z + (Math.random() - 0.5) * spread) * speed;
 
       this.particles.push({
-        pos: point.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.05)),
+        pos: point.clone().add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 0.08,
+            (Math.random() - 0.5) * 0.08,
+            (Math.random() - 0.5) * 0.08
+          )
+        ),
         vel: new THREE.Vector3(vx, vy, vz),
         color: col.clone(),
-        size: isSpark ? 0.08 : 0.15,
-        life: 0.3 + Math.random() * 0.4,
-        maxLife: 0.7,
+        size: isBoneShard ? 0.09 : isSpark ? 0.08 : 0.16 + Math.random() * 0.12,
+        life: 0.6 + Math.random() * 0.8,
+        maxLife: 1.4,
+        isBlood: !isBoneShard && !isSpark,
       });
     }
+
+    // Always spawn or expand blood puddle directly on ground below hit point
+    const puddleRadius = isLegBreak ? 0.75 : isHeadshot ? 0.65 : 0.45;
+    this.emitBloodPool(point, puddleRadius);
+  }
+
+  // Spawn an expanding blood pool on the floor
+  public emitBloodPool(point: THREE.Vector3, targetRadius: number = 0.5) {
+    // If pool is near an existing pool, grow the existing pool
+    const groundX = point.x + (Math.random() - 0.5) * 0.15;
+    const groundZ = point.z + (Math.random() - 0.5) * 0.15;
+
+    for (const pool of this.bloodPools) {
+      const dx = pool.mesh.position.x - groundX;
+      const dz = pool.mesh.position.z - groundZ;
+      if (dx * dx + dz * dz < 0.25) {
+        // Expand existing pool!
+        pool.targetScale = Math.min(2.5, pool.targetScale + 0.25);
+        pool.life = pool.maxLife; // refresh life
+        return;
+      }
+    }
+
+    // Limit maximum pools
+    if (this.bloodPools.length >= this.maxBloodPools) {
+      const old = this.bloodPools.shift();
+      if (old) {
+        this.group.remove(old.mesh);
+      }
+    }
+
+    const mesh = new THREE.Mesh(this.bloodPoolGeo, this.bloodPoolMat);
+    // Slight randomized Y to avoid Z-fighting between puddles
+    const yOffset = 0.003 + (this.bloodPools.length % 8) * 0.001;
+    mesh.position.set(groundX, yOffset, groundZ);
+    mesh.rotation.y = Math.random() * Math.PI * 2;
+    // Initial tiny scale, will expand dynamically
+    mesh.scale.set(0.15, 0.15, 0.15);
+    this.group.add(mesh);
+
+    this.bloodPools.push({
+      mesh,
+      currentScale: 0.15,
+      targetScale: targetRadius * (0.8 + Math.random() * 0.4),
+      growSpeed: 0.8 + Math.random() * 0.5,
+      life: 60.0, // stays for 60 seconds
+      maxLife: 60.0,
+    });
+  }
+
+  // Emit a slow blood drip from wounded/ragdoll body
+  public emitBloodDrip(origin: THREE.Vector3) {
+    if (this.particles.length >= this.maxParticles) return;
+
+    this.particles.push({
+      pos: origin.clone(),
+      vel: new THREE.Vector3(
+        (Math.random() - 0.5) * 0.2,
+        -0.4 - Math.random() * 0.6,
+        (Math.random() - 0.5) * 0.2
+      ),
+      color: new THREE.Color(0x72030b),
+      size: 0.12,
+      life: 0.8,
+      maxLife: 0.8,
+      isBlood: true,
+    });
   }
 
   // Eject brass casing from gun
@@ -133,9 +257,9 @@ export class ParticleSystem {
     this.group.add(mesh);
 
     // Eject up and right
-    const vel = rightDir.clone().multiplyScalar(1.8 + Math.random() * 0.5);
-    vel.y += 1.4 + Math.random() * 0.6;
-    vel.z += (Math.random() - 0.5) * 0.4;
+    const vel = rightDir.clone().multiplyScalar(1.6 + Math.random() * 0.4);
+    vel.y += 1.3 + Math.random() * 0.5;
+    vel.z += (Math.random() - 0.5) * 0.3;
 
     const rotVel = new THREE.Vector3(
       (Math.random() - 0.5) * 35,
@@ -159,9 +283,59 @@ export class ParticleSystem {
     this.tracers.push({ line, life: 0.08 });
   }
 
-  // Update particles and casings every frame
+  // Massive explosion fireball, debris and smoke burst
+  public emitExplosion(pos: THREE.Vector3) {
+    const burstCount = 65;
+    for (let i = 0; i < burstCount; i++) {
+      if (this.particles.length >= this.maxParticles) break;
+
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(Math.random() * 2 - 1);
+      const speed = 4.0 + Math.random() * 12.0;
+
+      const vel = new THREE.Vector3(
+        Math.sin(phi) * Math.cos(theta),
+        Math.abs(Math.cos(phi)) * 1.2 + 0.3, // blast biased upwards
+        Math.sin(phi) * Math.sin(theta)
+      ).multiplyScalar(speed);
+
+      // Flame palette: white-hot -> bright orange -> deep red -> smoke grey
+      const rand = Math.random();
+      let color: THREE.Color;
+      if (rand < 0.25) {
+        color = new THREE.Color(0xffffff); // white hot core
+      } else if (rand < 0.65) {
+        color = new THREE.Color(0xff6b00); // intense orange
+      } else if (rand < 0.85) {
+        color = new THREE.Color(0xd61e00); // deep fiery red
+      } else {
+        color = new THREE.Color(0x383838); // soot / dark smoke
+      }
+
+      this.particles.push({
+        pos: pos.clone().add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 0.4,
+            Math.random() * 0.5,
+            (Math.random() - 0.5) * 0.4
+          )
+        ),
+        vel,
+        color,
+        size: 0.22 + Math.random() * 0.28,
+        life: 0.8 + Math.random() * 0.7,
+        maxLife: 1.5,
+        isBlood: false,
+      });
+    }
+
+    // Add charred blast mark on floor
+    this.emitBloodPool(pos, 2.4);
+  }
+
+  // Update particles, blood pools and casings every frame
   public update(delta: number) {
-    // 1. Update point particles
+    // 1. Update point particles (blood droplets & sparks)
     const positions = this.posAttr.array as Float32Array;
     const colors = this.colAttr.array as Float32Array;
     const sizes = this.sizeAttr.array as Float32Array;
@@ -176,15 +350,21 @@ export class ParticleSystem {
       }
 
       // Gravity and air drag
-      p.vel.y -= 9.8 * delta;
-      p.vel.multiplyScalar(0.96);
+      p.vel.y -= 11.5 * delta;
+      p.vel.multiplyScalar(0.95);
 
       p.pos.addScaledVector(p.vel, delta);
 
-      // Floor bounce / stick
-      if (p.pos.y < 0.02) {
-        p.pos.y = 0.02;
+      // Floor collision: blood splats on floor and stops moving
+      if (p.pos.y < 0.015) {
+        p.pos.y = 0.015;
         p.vel.set(0, 0, 0);
+
+        // Chance to create small blood puddle on floor
+        if (p.isBlood && Math.random() < 0.15) {
+          p.isBlood = false; // only once
+          this.emitBloodPool(p.pos, 0.25);
+        }
       }
     }
 
@@ -201,7 +381,7 @@ export class ParticleSystem {
         colors[i * 3 + 1] = p.color.g * fade;
         colors[i * 3 + 2] = p.color.b * fade;
 
-        sizes[i] = p.size * fade;
+        sizes[i] = p.size * (0.4 + 0.6 * fade);
       } else {
         positions[i * 3] = 0;
         positions[i * 3 + 1] = -999;
@@ -214,7 +394,30 @@ export class ParticleSystem {
     this.colAttr.needsUpdate = true;
     this.sizeAttr.needsUpdate = true;
 
-    // 2. Update casings
+    // 2. Update expanding blood pools
+    for (let i = this.bloodPools.length - 1; i >= 0; i--) {
+      const pool = this.bloodPools[i];
+      pool.life -= delta;
+
+      if (pool.life <= 0) {
+        this.group.remove(pool.mesh);
+        this.bloodPools.splice(i, 1);
+        continue;
+      }
+
+      // Smoothly expand towards target size
+      if (pool.currentScale < pool.targetScale) {
+        pool.currentScale = THREE.MathUtils.damp(
+          pool.currentScale,
+          pool.targetScale,
+          pool.growSpeed,
+          delta
+        );
+        pool.mesh.scale.set(pool.currentScale, pool.currentScale, pool.currentScale);
+      }
+    }
+
+    // 3. Update casings
     for (let i = this.casings.length - 1; i >= 0; i--) {
       const c = this.casings[i];
       c.life -= delta;
@@ -241,7 +444,7 @@ export class ParticleSystem {
       }
     }
 
-    // 3. Update tracers
+    // 4. Update tracers
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const tr = this.tracers[i];
       tr.life -= delta;
@@ -266,5 +469,9 @@ export class ParticleSystem {
       (tr.line.material as THREE.Material).dispose();
     }
     this.tracers = [];
+    for (const p of this.bloodPools) {
+      this.group.remove(p.mesh);
+    }
+    this.bloodPools = [];
   }
 }
